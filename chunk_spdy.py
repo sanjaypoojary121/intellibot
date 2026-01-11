@@ -1,68 +1,86 @@
-# chunk_spdy.py
+# chunk_spdy_optimized.py
 import json
 from pathlib import Path
 
-INPUT_FILE = "spdy_website_pages_full.json"  # extractor output
-OUTPUT_FILE = "spdy_website_chunks.json"
+# Input/output files
+INPUT_FILE = "spdy_website_pages_opt.json"   # from web extractor
+OUTPUT_FILE = "spdy_website_chunks.json"      # chunked output
 
-# chunking params
+# Chunking parameters
 MAX_WORDS = 120
 OVERLAP = 30
 
-def split_into_chunks(text, max_words=MAX_WORDS, overlap=OVERLAP):
-    """Split long text into chunks with word overlap."""
+
+# ------------------------- Utility Functions -------------------------
+
+def normalize_text(s: str) -> str:
+    """Normalize whitespace and strip unwanted characters."""
+    return " ".join(s.split()).strip()
+
+
+def split_into_chunks(text: str, max_words=MAX_WORDS, overlap=OVERLAP):
+    """Split long text into chunks with overlap and sentence-awareness."""
     words = text.split()
     if len(words) <= max_words:
-        return [text]
+        return [normalize_text(text)]
+
     chunks = []
     start = 0
     while start < len(words):
         end = min(start + max_words, len(words))
         chunk = " ".join(words[start:end])
-        chunks.append(chunk)
+
+        # ensure chunk ends nicely at sentence boundary
+        if not chunk.endswith(('.', '?', '!', ';')):
+            chunk += '.'
+
+        chunks.append(normalize_text(chunk))
         start += max_words - overlap
     return chunks
 
-def normalize_text(s: str) -> str:
-    """Normalize whitespace and trim."""
-    return " ".join(s.split()).strip()
 
 def make_heading_chunk(tag: str, text: str) -> str:
+    """Add heading tag for better context in retrieval."""
     t = normalize_text(text)
     if not t:
         return ""
     return f"[{tag.upper()}] {t}"
 
-def process_page(page: dict):
+
+# ------------------------- Chunk Builder -------------------------
+
+def process_page(page: dict, max_words=MAX_WORDS, overlap=OVERLAP):
     """
-    Build chunks from:
-      - page title
-      - page headings (structured)
-      - page.sections (each has heading, text, tag)
-      - fallback to page['text']
-    Deduplicate similar chunks.
+    Process a single page into context-aware chunks.
+    Includes titles, headings, sections, and fallback text.
+    Deduplicates content and attaches metadata.
     """
     chunks = []
-    seen = set()  # normalized text set to avoid duplicates
+    seen = set()
 
-    def add_chunk(text):
-        if not text:
-            return
+    page_url = page.get("final_url") or page.get("url") or ""
+    page_title = normalize_text(page.get("title", ""))
+
+    def add_chunk(text, section_heading=None):
+        """Add chunk if new and valid."""
         n = normalize_text(text)
-        if not n:
+        if not n or n.lower() in seen:
             return
-        key = n.lower()
-        if key in seen:
-            return
-        seen.add(key)
-        chunks.append(n)
+        seen.add(n.lower())
 
-    # Title
-    title = page.get("title") or ""
-    if title:
-        add_chunk(make_heading_chunk("TITLE", title))
+        # Add metadata (useful for Qdrant or other vector DBs)
+        chunks.append({
+            "text": n,
+            "source": page_url,
+            "title": page_title,
+            "section_heading": section_heading or ""
+        })
 
-    # Top-level headings (if extractor saved them)
+    # 1️⃣ Title
+    if page_title:
+        add_chunk(make_heading_chunk("TITLE", page_title))
+
+    # 2️⃣ Top-level headings
     for h in page.get("headings", []):
         if isinstance(h, dict):
             tag = h.get("tag", "h")
@@ -71,52 +89,63 @@ def process_page(page: dict):
         else:
             add_chunk(make_heading_chunk("H", str(h)))
 
-    # Sections (preferred source)
-    sections = page.get("sections", [])
-    for sec in sections:
-        # sec may be dict {"heading":..., "text":..., "tag":...}
-        sec_heading = sec.get("heading") if isinstance(sec, dict) else None
-        sec_text = sec.get("text") if isinstance(sec, dict) else (str(sec) if sec else "")
-        sec_tag = sec.get("tag") if isinstance(sec, dict) else ""
-        # Build a combined chunk that preserves heading context
-        if sec_heading and sec_heading != "General":
-            combined = f"[{sec_tag.upper() if sec_tag else 'SEC'}] {sec_heading} — {sec_text}"
-        else:
-            combined = f"[{sec_tag.upper() if sec_tag else 'SEC'}] {sec_text}"
-        # Add smaller sub-chunks if section is long
-        for c in split_into_chunks(combined):
-            add_chunk(c)
+    # 3️⃣ Structured sections (main content)
+    for sec in page.get("sections", []):
+        if not isinstance(sec, dict):
+            continue
 
-    # Page-level text fallback (in case sections were empty)
-    page_text = page.get("text") or page.get("content") or page.get("body") or ""
+        sec_heading = normalize_text(sec.get("heading", ""))
+        sec_text = normalize_text(sec.get("text", ""))
+        sec_tag = sec.get("tag", "SEC").upper()
+
+        # Combine heading + section text
+        if sec_heading and sec_heading.lower() != "general":
+            combined = f"{page_title} — [{sec_tag}] {sec_heading}: {sec_text}"
+        else:
+            combined = f"{page_title} — [{sec_tag}] {sec_text}"
+
+        # Split into sub-chunks
+        for c in split_into_chunks(combined, max_words, overlap):
+            add_chunk(c, section_heading=sec_heading)
+
+    # 4️⃣ Fallback (page-level text)
+    page_text = normalize_text(
+        page.get("text") or page.get("content") or page.get("body") or ""
+    )
     if page_text:
-        # Split page_text into chunks and add, but avoid adding if already covered
-        for c in split_into_chunks(page_text):
+        for c in split_into_chunks(page_text, max_words, overlap):
             add_chunk(c)
 
     return chunks
 
+
+# ------------------------- Main Routine -------------------------
+
 def main():
     print("📑 Loading extracted data...")
-    if not Path(INPUT_FILE).exists():
+    input_path = Path(INPUT_FILE)
+    if not input_path.exists():
         print(f"❌ Input file not found: {INPUT_FILE}")
         return
 
-    data = json.loads(Path(INPUT_FILE).read_text(encoding="utf-8"))
-
+    data = json.loads(input_path.read_text(encoding="utf-8"))
     all_chunks = []
-    for page in data:
+
+    print(f"🔍 Processing {len(data)} pages...")
+    for i, page in enumerate(data, 1):
+        url = page.get("url") or page.get("final_url") or "unknown"
+        print(f"  → Page {i}/{len(data)}: {url}")
         page_chunks = process_page(page)
-        # optionally prefix each chunk with URL metadata (kept minimal so embeddings focus on text)
-        url = page.get("final_url") or page.get("url") or ""
-        if url:
-            # include url as a trailing marker for traceability (not huge)
-            page_chunks = [f"{c}\n\n[Source: {url}]" for c in page_chunks]
         all_chunks.extend(page_chunks)
 
-    # Save chunks as JSON array of strings
-    Path(OUTPUT_FILE).write_text(json.dumps(all_chunks, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"✅ Total chunks created: {len(all_chunks)} -> saved to {OUTPUT_FILE}")
+    # Save final output
+    Path(OUTPUT_FILE).write_text(
+        json.dumps(all_chunks, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
+
+    print(f"\n✅ Chunking complete: {len(all_chunks)} chunks saved to {OUTPUT_FILE}")
+
 
 if __name__ == "__main__":
     main()

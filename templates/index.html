@@ -1,69 +1,35 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>SPDY Chatbot 🤖</title>
   <style>
     body {
       font-family: Arial, sans-serif;
-      margin: 0;
-      padding: 0;
-      display: flex;
-      justify-content: flex-start;
-      align-items: center;
-      background: url("static/b4.jpg") no-repeat center center fixed;
+      margin: 0; padding: 0;
+      display: flex; justify-content: center; align-items: center;
+      background: url("/static/b4.jpg") no-repeat center center fixed;
       background-size: cover;
     }
     .chat-container {
-      max-width: 800px;
-      width: 90%;
-      margin-left: 60px;
-      background: rgba(255, 255, 255, 0.75);
-      border-radius: 12px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-      display: flex;
-      flex-direction: column;
-      height: 80vh;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      max-width: 900px; width: 92%;
+      background: rgba(255,255,255,0.86);
+      border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,0.2);
+      display: flex; flex-direction: column; height: 82vh; overflow: hidden;
     }
-    .chat-box {
-      flex: 1;
-      padding: 20px;
-      overflow-y: auto;
-    }
-    .message {
-      margin: 10px 0;
-      padding: 12px;
-      border-radius: 10px;
-      max-width: 70%;
-      line-height: 1.4;
-    }
-    .user { background: rgba(209, 231, 255, 0.85); align-self: flex-end; }
-    .bot { background: rgba(233, 236, 239, 0.85); align-self: flex-start; }
+    .chat-box { flex: 1; padding: 18px; overflow-y: auto; }
+    .message { margin: 10px 0; padding: 12px; border-radius: 10px; max-width: 78%; line-height: 1.4; }
+    .user { background: rgba(209,231,255,0.95); align-self: flex-end; }
+    .bot { background: rgba(233,236,239,0.98); align-self: flex-start; }
     .typing { font-style: italic; color: #666; margin-left: 10px; }
-    .source { font-size: 12px; margin-top: 4px; color: #007bff; }
+    .source { font-size: 12px; margin-top: 6px; color: #007bff; }
     .source a { color: #007bff; text-decoration: none; }
     .source a:hover { text-decoration: underline; }
-    .input-area { display: flex; border-top: 1px solid #ccc; }
-    .input-area input {
-      flex: 1;
-      border: none;
-      padding: 15px;
-      font-size: 16px;
-      background: rgba(255,255,255,0.7);
-      outline: none;
-    }
-    .input-area button {
-      background: #007bff;
-      color: #fff;
-      border: none;
-      padding: 15px 20px;
-      cursor: pointer;
-      transition: 0.3s;
-    }
-    .input-area button:hover { background: #0056b3; }
+    .input-area { display:flex; border-top: 1px solid #ddd; }
+    .input-area input { flex:1; border:none; padding:14px; font-size:16px; outline:none; background:transparent; }
+    .input-area button { background:#007bff; color:#fff; border:none; padding:12px 18px; cursor:pointer; }
+    .input-area button:hover { background:#0056b3; }
   </style>
 </head>
 <body>
@@ -75,92 +41,103 @@
     </div>
   </div>
 
-<script>
-  async function sendMessage() {
-    const inputField = document.getElementById("user-input");
-    const message = inputField.value.trim();
-    if (!message) return;
+  <script>
+    async function sendMessage() {
+      const input = document.getElementById('user-input');
+      const txt = input.value.trim();
+      if (!txt) return;
+      appendMessage('user', txt);
+      input.value = '';
+      showTyping();
 
-    appendMessage("user", message);
-    inputField.value = "";
-
-    const typingDiv = document.createElement("div");
-    typingDiv.className = "typing";
-    typingDiv.id = "typing";
-    typingDiv.innerText = "🤖 Bot is typing...";
-    document.getElementById("chat-box").appendChild(typingDiv);
-    scrollToBottom();
-
-    try {
-      const response = await fetch("/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: message })
-      });
-
-      const data = await response.json();
-      document.getElementById("typing").remove();
-      typeMessage("bot", data.answer || "❌ No response from bot.", data.sources || []);
-    } catch (err) {
-      document.getElementById("typing").remove();
-      appendMessage("bot", "⚠️ Error connecting to server.");
-    }
-  }
-
-  function appendMessage(role, text, sources=[]) {
-    const chatBox = document.getElementById("chat-box");
-    const msgDiv = document.createElement("div");
-    msgDiv.className = `message ${role}`;
-    msgDiv.innerText = text;
-    chatBox.appendChild(msgDiv);
-
-    if (role === "bot" && sources.length > 0) {
-      const srcDiv = document.createElement("div");
-      srcDiv.className = "source";
-      srcDiv.innerHTML = "Source: " + sources.map(
-        s => `<a href="${s.url}" target="_blank">${s.title || s.url}</a>`
-      ).join(", ");
-      chatBox.appendChild(srcDiv);
-    }
-    scrollToBottom();
-  }
-
-  function typeMessage(role, text, sources=[]) {
-    const chatBox = document.getElementById("chat-box");
-    const msgDiv = document.createElement("div");
-    msgDiv.className = `message ${role}`;
-    chatBox.appendChild(msgDiv);
-
-    const words = text.split(" ");
-    let i = 0;
-    function typing() {
-      if (i < words.length) {
-        msgDiv.innerText += (i > 0 ? " " : "") + words[i];
-        i++;
-        scrollToBottom();
-        setTimeout(typing, 200); // typing speed
-      } else if (sources.length > 0) {
-        const srcDiv = document.createElement("div");
-        srcDiv.className = "source";
-        srcDiv.innerHTML = "Source: " + sources.map(
-          s => `<a href="${s.url}" target="_blank">${s.title || s.url}</a>`
-        ).join(", ");
-        chatBox.appendChild(srcDiv);
-        scrollToBottom();
+      let timeoutId = null;
+      try {
+        const controller = new AbortController();
+        timeoutId = setTimeout(() => controller.abort(), 60000); // 60 second timeout
+        
+        const res = await fetch('/chat', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({query: txt}),
+          signal: controller.signal
+        });
+        
+        if (timeoutId) clearTimeout(timeoutId);
+        
+        if (!res.ok) {
+          throw new Error(`Server error: ${res.status} ${res.statusText}`);
+        }
+        
+        const data = await res.json();
+        hideTyping();
+        
+        if (data.answer) {
+          typeMessage('bot', data.answer, data.sources || []);
+        } else {
+          appendMessage('bot', '❌ No response from bot.');
+        }
+      } catch (e) {
+        if (timeoutId) clearTimeout(timeoutId);
+        hideTyping();
+        if (e.name === 'AbortError') {
+          appendMessage('bot', '⚠️ Request timed out. Please try again with a shorter query.');
+        } else {
+          appendMessage('bot', `⚠️ Error: ${e.message || 'Failed to connect to server.'}`);
+        }
+        console.error('Chat error:', e);
       }
     }
-    typing();
-  }
 
-  function scrollToBottom() {
-    const chatBox = document.getElementById("chat-box");
-    chatBox.scrollTop = chatBox.scrollHeight;
-  }
+    function appendMessage(role, text) {
+      const box = document.getElementById('chat-box');
+      const m = document.createElement('div');
+      m.className = `message ${role}`;
+      m.innerText = text;
+      box.appendChild(m);
+      box.scrollTop = box.scrollHeight;
+    }
 
-  // Optional: Enter key to send
-  document.getElementById("user-input").addEventListener("keypress", function(e) {
-    if (e.key === "Enter") sendMessage();
-  });
-</script>
+    function showTyping() {
+      const box = document.getElementById('chat-box');
+      const t = document.createElement('div');
+      t.id = 'typing'; t.className = 'typing';
+      t.innerText = '🤖 Bot is typing...';
+      box.appendChild(t);
+      box.scrollTop = box.scrollHeight;
+    }
+    function hideTyping() {
+      const t = document.getElementById('typing'); if (t) t.remove();
+    }
+
+    function typeMessage(role, text, sources=[]) {
+      const box = document.getElementById('chat-box');
+      const m = document.createElement('div');
+      m.className = `message ${role}`;
+      box.appendChild(m);
+      const words = text.split(' ');
+      let i = 0;
+      function step() {
+        if (i < words.length) {
+          m.innerText += (i>0 ? ' ' : '') + words[i];
+          i++;
+          box.scrollTop = box.scrollHeight;
+          setTimeout(step, 40); // faster typing: 40ms/word
+        } else {
+          if (sources && sources.length) {
+            const s = document.createElement('div');
+            s.className = 'source';
+            s.innerHTML = 'Source: ' + sources.map(src => `<a href="${src.url}" target="_blank" rel="noopener noreferrer">${src.title || src.url}</a>`).join(', ');
+            box.appendChild(s);
+            box.scrollTop = box.scrollHeight;
+          }
+        }
+      }
+      step();
+    }
+
+    document.getElementById('user-input').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') sendMessage();
+    });
+  </script>
 </body>
 </html>
