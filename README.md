@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/5aaa2679-dd1c-40c9-bac9-fd4c4b678c41
+
 # SPDY Institute AI Chatbot 🤖
 
 An AI-powered RAG (Retrieval-Augmented Generation) chatbot for SPDY Institute that delivers accurate responses from institutional data using vector search and NLP.
